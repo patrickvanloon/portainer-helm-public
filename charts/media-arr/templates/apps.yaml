@@ -46,6 +46,11 @@ spec:
             {{- end }}
           volumeMounts:
             - {name: config, mountPath: {{ $svc.configMount }}}
+            {{- if and (eq $name "sabnzbd") $.Values.sabnzbd.additionalAllowedHosts }}
+            - name: sabnzbd-init
+              mountPath: /custom-cont-init.d
+              readOnly: true
+            {{- end }}
             {{- range $mount, $sub := $svc.media }}
             - {name: media, mountPath: /{{ $mount }}, subPath: {{ $sub }}}
             {{- end }}
@@ -55,6 +60,12 @@ spec:
       volumes:
         - name: config
           persistentVolumeClaim: {claimName: {{ $name }}-config}
+        {{- if and (eq $name "sabnzbd") $.Values.sabnzbd.additionalAllowedHosts }}
+        - name: sabnzbd-init
+          configMap:
+            name: {{ $.Release.Name }}-sabnzbd-init
+            defaultMode: 0555
+        {{- end }}
         {{- if $svc.media }}
         - name: media
           persistentVolumeClaim: {claimName: media-arr-storage}

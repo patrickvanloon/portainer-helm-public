@@ -1,0 +1,107 @@
+{{- if .Values.sabnzbd.additionalAllowedHosts }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-sabnzbd-init
+data:
+  10-host-whitelist.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    CONFIG="/config/sabnzbd.ini"
+
+    # Additional hostnames supplied through Helm values.
+    ADDITIONAL_HOSTS={{ join "," .Values.sabnzbd.additionalAllowedHosts | quote }}
+
+    if [[ -z "$ADDITIONAL_HOSTS" ]]; then
+      exit 0
+    fi
+
+    # Create a minimal configuration on fresh installations.
+    if [[ ! -f "$CONFIG" ]]; then
+      printf '[misc]\n' > "$CONFIG"
+      printf 'host_whitelist = %s\n' "$ADDITIONAL_HOSTS" >> "$CONFIG"
+      echo "[sabnzbd-init] Created initial hostname whitelist"
+      exit 0
+    fi
+
+    # Preserve existing entries and append missing hostnames.
+    python3 - "$CONFIG" "$ADDITIONAL_HOSTS" <<'PY'
+    import sys
+    import re
+    from pathlib import Path
+
+    config_path = Path(sys.argv[1])
+    additional = [
+        host.strip()
+        for host in sys.argv[2].split(",")
+        if host.strip()
+    ]
+
+    content = config_path.read_text()
+    lines = content.splitlines(keepends=True)
+
+    section = None
+    found = False
+    updated = []
+
+    for line in lines:
+        match = re.match(r"^\s*\[([^\]]+)\]", line)
+
+        if match:
+            section = match.group(1).lower()
+
+        if section == "misc" and re.match(
+            r"^\s*host_whitelist\s*=", line
+        ):
+            existing = line.split("=", 1)[1]
+
+            hosts = [
+                host.strip()
+                for host in existing.split(",")
+                if host.strip()
+            ]
+
+            for host in additional:
+                if host not in hosts:
+                    hosts.append(host)
+
+            line = "host_whitelist = " + ", ".join(hosts) + "\n"
+            found = True
+
+        updated.append(line)
+
+    if not found:
+        result = []
+        inserted = False
+
+        for line in updated:
+            result.append(line)
+
+            if re.match(r"^\s*\[misc\]\s*$", line):
+                result.append(
+                    "host_whitelist = "
+                    + ", ".join(additional)
+                    + "\n"
+                )
+                inserted = True
+
+        if not inserted:
+            result.append("\n[misc]\n")
+            result.append(
+                "host_whitelist = "
+                + ", ".join(additional)
+                + "\n"
+            )
+
+        updated = result
+
+    new_content = "".join(updated)
+
+    if new_content != content:
+        config_path.write_text(new_content)
+        print("[sabnzbd-init] Hostname whitelist updated")
+    else:
+        print("[sabnzbd-init] Hostname whitelist already configured")
+    PY
+{{- end }}
