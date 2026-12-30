@@ -1,0 +1,102 @@
+{{- range $name, $svc := .Values.services }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-config
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  storageClassName: {{ $.Values.storage.configClass | quote }}
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ $.Values.storage.configSize }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: {{ $name }}, release: {{ $.Release.Name }}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}, release: {{ $.Release.Name }}}
+    spec:
+      containers:
+        - name: {{ $name }}
+          image: {{ $svc.image | quote }}
+          ports:
+            - {name: http, containerPort: {{ $svc.port }}}
+            {{- if eq $name "qbittorrent" }}
+            - {name: torrent-tcp, containerPort: 6881, protocol: TCP}
+            - {name: torrent-udp, containerPort: 6881, protocol: UDP}
+            {{- end }}
+          env:
+            - {name: TZ, value: {{ $.Values.timezone | quote }}}
+            {{- if ne $name "jellyseerr" }}
+            - {name: PUID, value: {{ $.Values.puid | quote }}}
+            - {name: PGID, value: {{ $.Values.pgid | quote }}}
+            {{- end }}
+            {{- range $key, $val := $svc.extraEnv }}
+            - {name: {{ $key }}, value: {{ $val | quote }}}
+            {{- end }}
+          volumeMounts:
+            - {name: config, mountPath: {{ $svc.configMount }}}
+            {{- range $mount, $sub := $svc.media }}
+            - {name: media, mountPath: /{{ $mount }}, subPath: {{ $sub }}}
+            {{- end }}
+            {{- range $mount, $sub := $svc.cache }}
+            - {name: cache, mountPath: /{{ $mount }}, subPath: {{ $sub }}}
+            {{- end }}
+      volumes:
+        - name: config
+          persistentVolumeClaim: {claimName: {{ $name }}-config}
+        {{- if $svc.media }}
+        - name: media
+          persistentVolumeClaim: {claimName: media-arr-storage}
+        {{- end }}
+        {{- if $svc.cache }}
+        - name: cache
+          persistentVolumeClaim: {claimName: media-arr-cache}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: ClusterIP
+  selector: {app: {{ $name }}, release: {{ $.Release.Name }}}
+  ports:
+    - {name: http, port: {{ $svc.port }}, targetPort: http}
+    {{- if eq $name "qbittorrent" }}
+    - {name: torrent-tcp, port: 6881, targetPort: torrent-tcp, protocol: TCP}
+    - {name: torrent-udp, port: 6881, targetPort: torrent-udp, protocol: UDP}
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: {{ $.Values.traefik.ingressClass }}
+  tls:
+    - hosts: [{{ printf "%s.%s" $name $.Values.domain | quote }}]
+      secretName: {{ $.Values.traefik.tlsSecret }}
+  rules:
+    - host: {{ printf "%s.%s" $name $.Values.domain | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port: {name: http}
+{{- end }}

@@ -1,0 +1,41 @@
+name: Publish sanitized Helm repository
+on:
+  push:
+    branches: [main]
+    paths: ['charts/**', 'scripts/**', '.github/workflows/publish.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan chart sources
+        run: bash scripts/security-check.sh
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Lint, package, index
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          for chart in charts/*/Chart.yaml; do
+            dir="$(dirname "$chart")"
+            helm lint "$dir"
+            helm package "$dir" --destination site
+          done
+          helm repo index site --url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment

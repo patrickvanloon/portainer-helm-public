@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: traefik-media
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: traefik-media
+rules:
+  - apiGroups: [""]
+    resources: [services, secrets]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses/status]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: traefik-media
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: traefik-media
+subjects:
+  - kind: ServiceAccount
+    name: traefik-media
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: {{ .Values.traefik.ingressClass }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  controller: traefik.io/ingress-controller
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-media-ingressclasses
+rules:
+  - apiGroups: [networking.k8s.io]
+    resources: [ingressclasses]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-media-ingressclasses
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-media-ingressclasses
+subjects:
+  - kind: ServiceAccount
+    name: traefik-media
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traefik-media
+spec:
+  replicas: {{ .Values.traefik.replicas }}
+  selector:
+    matchLabels: {app: traefik-media, release: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app: traefik-media, release: {{ .Release.Name }}}
+    spec:
+      serviceAccountName: traefik-media
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: traefik
+          image: {{ .Values.traefik.image | quote }}
+          args:
+            - --entrypoints.web.address=:8000
+            - --entrypoints.websecure.address=:8443
+            - --entrypoints.web.http.redirections.entrypoint.to=websecure
+            - --entrypoints.web.http.redirections.entrypoint.scheme=https
+            - --providers.kubernetesingress=true
+            - --providers.kubernetesingress.namespaces={{ .Release.Namespace }}
+            - --providers.kubernetesingress.ingressclass={{ .Values.traefik.ingressClass }}
+            - --providers.kubernetesingress.ingressendpoint.ip={{ .Values.traefik.loadBalancerIP }}
+            - --ping=true
+            - --ping.entrypoint=web
+          ports:
+            - {name: web, containerPort: 8000}
+            - {name: websecure, containerPort: 8443}
+          readinessProbe:
+            httpGet: {path: /ping, port: web}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik-media
+  annotations:
+    metallb.io/address-pool: {{ .Values.traefik.pool | quote }}
+spec:
+  type: LoadBalancer
+  loadBalancerIP: {{ .Values.traefik.loadBalancerIP | quote }}
+  selector: {app: traefik-media, release: {{ .Release.Name }}}
+  ports:
+    - {name: web, port: 80, targetPort: web}
+    - {name: websecure, port: 443, targetPort: websecure}

@@ -1,0 +1,33 @@
+domain: example.com
+timezone: Europe/Rome
+puid: "1000"
+pgid: "1000"
+storage:
+  configClass: longhorn
+  configSize: 2Gi
+  nfs:
+    server: CHANGE-ME-NFS-SERVER
+    cachePath: /mnt/user/media_cache
+    mediaPath: /mnt/user/media_storage
+    cacheCapacity: 500Gi # metadata only, not a quota
+    mediaCapacity: 5Ti  # metadata only, not a quota
+traefik:
+  image: traefik:v3.7.19
+  replicas: 2
+  ingressClass: traefik-media
+  loadBalancerIP: 192.0.2.203
+  pool: CHANGE-ME-METALLB-POOL
+  # Certificate is issued by cert-manager into this namespace
+  tlsSecret: media-arr-wildcard-tls
+certificate:
+  issuer: CHANGE-ME-CLUSTER-ISSUER
+  wildcard: "*.example.com"
+services:
+  prowlarr: {image: 'lscr.io/linuxserver/prowlarr:latest', port: 9696, configMount: /config}
+  sonarr: {image: 'lscr.io/linuxserver/sonarr:latest', port: 8989, configMount: /config, media: {tv: tv}, cache: {downloads: downloads}}
+  radarr: {image: 'lscr.io/linuxserver/radarr:latest', port: 7878, configMount: /config, media: {movies: movies}, cache: {downloads: downloads}}
+  lidarr: {image: 'lscr.io/linuxserver/lidarr:latest', port: 8686, configMount: /config, media: {music: music}, cache: {downloads: downloads}}
+  bazarr: {image: 'lscr.io/linuxserver/bazarr:latest', port: 6767, configMount: /config, media: {tv: tv, movies: movies}}
+  qbittorrent: {image: 'lscr.io/linuxserver/qbittorrent:latest', port: 8080, configMount: /config, cache: {downloads: downloads}, extraEnv: {WEBUI_PORT: '8080', TORRENTING_PORT: '6881'}}
+  sabnzbd: {image: 'lscr.io/linuxserver/sabnzbd:latest', port: 8080, configMount: /config, cache: {downloads: downloads}}
+  jellyseerr: {image: 'fallenbagel/jellyseerr:latest', port: 5055, configMount: /app/config}

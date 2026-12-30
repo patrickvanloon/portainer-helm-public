@@ -1,0 +1,33 @@
+{{- range $kind, $cfg := dict "cache" (dict "path" .Values.storage.nfs.cachePath "capacity" .Values.storage.nfs.cacheCapacity) "storage" (dict "path" .Values.storage.nfs.mediaPath "capacity" .Values.storage.nfs.mediaCapacity) }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ $.Release.Name }}-{{ $kind }}-{{ $.Release.Namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  capacity: {storage: {{ $cfg.capacity }}}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: {{ $.Release.Namespace }}
+    name: media-arr-{{ $kind }}
+  nfs:
+    server: {{ $.Values.storage.nfs.server | quote }}
+    path: {{ $cfg.path | quote }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: media-arr-{{ $kind }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: {{ $.Release.Name }}-{{ $kind }}-{{ $.Release.Namespace }}
+  resources:
+    requests: {storage: {{ $cfg.capacity }}}
+{{- end }}
