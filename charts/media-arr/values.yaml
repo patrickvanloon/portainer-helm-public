@@ -30,6 +30,6 @@ services:
   bazarr: {image: 'lscr.io/linuxserver/bazarr:latest', port: 6767, configMount: /config, media: {tv: tv, movies: movies}}
   qbittorrent: {image: 'lscr.io/linuxserver/qbittorrent:latest', port: 8080, configMount: /config, cache: {downloads: downloads}, extraEnv: {WEBUI_PORT: '8080', TORRENTING_PORT: '6881'}}
   sabnzbd: {image: 'lscr.io/linuxserver/sabnzbd:latest', port: 8080, configMount: /config, cache: {downloads: downloads}}
-  jellyseerr: {image: 'fallenbagel/jellyseerr:latest', port: 5055, configMount: /app/config}
+  seerr: {image: 'ghcr.io/seerr-team/seerr:latest', port: 5055, configMount: /app/config}
 sabnzbd:
   additionalAllowedHosts: []
