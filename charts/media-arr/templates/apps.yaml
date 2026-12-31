@@ -26,6 +26,11 @@ spec:
     metadata:
       labels: {app: {{ $name }}, release: {{ $.Release.Name }}}
     spec:
+      {{- if eq $name "seerr" }}
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      {{- end }}
       containers:
         - name: {{ $name }}
           image: {{ $svc.image | quote }}
